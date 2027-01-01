@@ -55,6 +55,7 @@
   .dot { width:18px; height:18px; border-radius:50%; background:var(--purple);
          display:inline-flex; align-items:center; justify-content:center;
          font-size:10px; font-weight:800; color:#fff; }
+  .tlogo { width:20px; height:20px; border-radius:50%; object-fit:cover; }
   .swapbtn { width:100%; background:var(--green); color:#0b0e14; border:none;
              border-radius:12px; padding:16px; font-size:16px; font-weight:700;
              cursor:pointer; margin-top:8px; font-family:inherit; transition:opacity .2s; }
@@ -97,7 +98,8 @@
            display:none; align-items:center; justify-content:center; z-index:200; }
   .modal.show { display:flex; }
   .modal-box { background:var(--card); border:1px solid var(--border);
-               border-radius:16px; padding:20px; width:340px; max-width:90%; }
+               border-radius:16px; padding:20px; width:340px; max-width:90%;
+               max-height:80vh; overflow-y:auto; }
   .modal-box h3 { margin:0 0 16px; font-size:16px; }
   .wallet-opt { display:flex; align-items:center; gap:12px; padding:12px;
                 border:1px solid var(--border); border-radius:10px; margin-bottom:8px;
@@ -370,8 +372,8 @@ for (let i = 0; i < 5; i++) addTx();
 setInterval(addTx, 2500);
 setInterval(updateTimes, 30000);
 
-// ===== اختيار التوكن =====
-const TOKENS = [
+// ===== اختيار التوكن (حقيقي من Jupiter) =====
+let TOKENS = [
   { symbol: 'SOL',  name: 'Solana',    color: '#14f195', letter: 'S' },
   { symbol: 'USDC', name: 'USD Coin',  color: '#2775ca', letter: 'U' },
   { symbol: 'USDT', name: 'Tether',    color: '#26a17b', letter: 'T' },
@@ -386,15 +388,21 @@ const payTokenBtn = document.getElementById('payToken');
 const recvTokenBtn = document.getElementById('recvToken');
 let activeTokenBtn = null;
 
+function tokenIcon(t) {
+  return t.logo
+    ? `<img class="tlogo" src="${t.logo}" alt="" onerror="this.style.display='none'">`
+    : `<span class="dot" style="background:${t.color || '#1a1f2b'}">${t.letter || t.symbol[0]}</span>`;
+}
+
 function renderTokens() {
   tokenListEl.innerHTML = '';
   TOKENS.forEach(t => {
     const b = document.createElement('button');
     b.className = 'token-opt';
-    b.innerHTML = `<span class="dot" style="background:${t.color}">${t.letter}</span> ${t.symbol}<span class="tname">${t.name}</span>`;
+    b.innerHTML = `${tokenIcon(t)} ${t.symbol}<span class="tname">${t.name}</span>`;
     b.onclick = () => {
       if (activeTokenBtn) {
-        activeTokenBtn.innerHTML = `<span class="dot" style="background:${t.color}">${t.letter}</span> ${t.symbol}`;
+        activeTokenBtn.innerHTML = `${tokenIcon(t)} ${t.symbol}`;
       }
       tokenModal.classList.remove('show');
     };
@@ -402,6 +410,22 @@ function renderTokens() {
   });
 }
 renderTokens();
+
+async function loadRealTokens() {
+  try {
+    const r = await fetch('https://tokens.jup.ag/tokens?tags=verified');
+    const list = await r.json();
+    if (Array.isArray(list) && list.length) {
+      TOKENS = list.slice(0, 25).map(t => ({
+        symbol: t.symbol,
+        name: t.name,
+        logo: t.logoURI,
+      }));
+      renderTokens();
+    }
+  } catch (e) { /* keep fallback */ }
+}
+loadRealTokens();
 
 payTokenBtn.onclick = () => { activeTokenBtn = payTokenBtn; tokenModal.classList.add('show'); };
 recvTokenBtn.onclick = () => { activeTokenBtn = recvTokenBtn; tokenModal.classList.add('show'); };
