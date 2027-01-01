@@ -71,10 +71,14 @@
   .tx { display:flex; justify-content:space-between; align-items:center;
         padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; }
   .tx:last-child { border-bottom:none; }
+  .tx-left { display:flex; align-items:center; gap:6px; }
+  .tx-right { display:flex; align-items:center; gap:10px; }
   .tx .addr { color:var(--muted); font-family:monospace; text-decoration:none; }
   .tx a.addr:hover { color:var(--green); text-decoration:underline; }
-  .tx .ext { font-size:11px; opacity:.6; }
-  .tx .val { color:var(--green); font-weight:600; }
+  .tx .scan { display:inline-flex; align-items:center; color:var(--muted); }
+  .tx .scan:hover { color:var(--green); }
+  .tx .time { color:var(--muted); font-size:11px; white-space:nowrap; }
+  .tx .val { color:var(--green); font-weight:600; white-space:nowrap; }
   .tx .val.sell { color:var(--red); }
   .badge { display:inline-flex; align-items:center; gap:4px; font-size:11px;
            color:var(--green); background:rgba(20,241,149,0.1);
@@ -101,11 +105,6 @@
                 font-family:inherit; font-size:14px; font-weight:600; width:100%; }
   .wallet-opt:hover { border-color:var(--green); }
   .wallet-opt .wicon { width:24px; height:24px; border-radius:6px; }
-  .popup { position:fixed; bottom:24px; right:24px; background:var(--card);
-           border:1px solid var(--border); border-radius:10px; padding:10px 14px;
-           font-size:12px; color:var(--muted); opacity:0; transition:all .4s;
-           z-index:90; }
-  .popup.show { opacity:1; }
   #confetti { position:fixed; inset:0; pointer-events:none; z-index:150; }
   .skeleton { background:linear-gradient(90deg,#1a1f2b 25%,#232a3a 50%,#1a1f2b 75%);
               background-size:200% 100%; animation:sk 1.2s infinite; border-radius:6px; }
@@ -176,7 +175,6 @@
     <button class="wallet-opt" data-w="backpack"><img class="wicon" src="/backpack.png" alt=""> Backpack</button>
   </div>
 </div>
-<div class="popup" id="popup"></div>
 <canvas id="confetti"></canvas>
 
 <script type="module">
@@ -305,31 +303,53 @@ function randAddr() {
   return s + '...' + chars[Math.floor(Math.random() * chars.length)] + chars[Math.floor(Math.random() * chars.length)];
 }
 const shortAddr = a => a.slice(0, 4) + '...' + a.slice(-4);
+
+function timeAgo(ts) {
+  const diff = Math.floor((Date.now() - ts) / 1000);
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return Math.floor(diff / 60) + ' min ago';
+  if (diff < 86400) return Math.floor(diff / 3600) + ' hr ago';
+  return Math.floor(diff / 86400) + ' d ago';
+}
+
+const scanSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
+
 function addTx() {
   const sell = Math.random() > 0.5;
   const amt = (Math.random() * 5 + 0.1).toFixed(2);
   const full = realAddrs.length ? realAddrs[Math.floor(Math.random() * realAddrs.length)] : null;
   const addr = full ? shortAddr(full) : randAddr();
-  const addrHtml = full
-    ? `<a class="addr" href="https://solscan.io/account/${full}" target="_blank" rel="noopener">${addr} <span class="ext">↗</span></a>`
+  const ts = Date.now() - Math.floor(Math.random() * 3600) * 1000; // خلال آخر ساعة
+
+  const left = full
+    ? `<a class="addr" href="https://solscan.io/account/${full}" target="_blank" rel="noopener">${addr}</a>
+       <a class="scan" href="https://solscan.io/account/${full}" target="_blank" rel="noopener" title="View on Solscan">${scanSvg}</a>`
     : `<span class="addr">${addr}</span>`;
+
   const row = document.createElement('div');
   row.className = 'tx';
-  row.innerHTML = `${addrHtml}<span class="val ${sell ? 'sell' : ''}">${sell ? '-' : '+'}${amt} SOL</span>`;
+  row.dataset.ts = ts;
+  row.innerHTML = `
+    <div class="tx-left">${left}</div>
+    <div class="tx-right">
+      <span class="time">${timeAgo(ts)}</span>
+      <span class="val ${sell ? 'sell' : ''}">${sell ? '-' : '+'}${amt} SOL</span>
+    </div>`;
   txList.prepend(row);
   while (txList.children.length > 8) txList.removeChild(txList.lastChild);
 }
+
+function updateTimes() {
+  txList.querySelectorAll('.tx').forEach(row => {
+    const ts = Number(row.dataset.ts);
+    const el = row.querySelector('.time');
+    if (el) el.textContent = timeAgo(ts);
+  });
+}
+
 for (let i = 0; i < 5; i++) addTx();
 setInterval(addTx, 2500);
-
-// ===== إشعارات منبثقة =====
-const popup = document.getElementById('popup');
-setInterval(() => {
-  const a = randAddr();
-  popup.textContent = `User ${a} just swapped ${(Math.random() * 3 + 0.1).toFixed(2)} SOL`;
-  popup.classList.add('show');
-  setTimeout(() => popup.classList.remove('show'), 3000);
-}, 8000);
+setInterval(updateTimes, 30000);
 
 // ===== نافذة المحفظة =====
 const modal = document.getElementById('walletModal');
