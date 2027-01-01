@@ -146,8 +146,8 @@
     <div class="field">
       <label>You pay</label>
       <div class="row">
-        <input class="amount" id="payAmount" value="1,000,000">
-        <button class="token" id="payToken"><span class="dot">X</span> XYZ</button>
+        <input class="amount" id="payAmount" value="100">
+        <button class="token" id="payToken"><span class="dot">U</span> USDC</button>
       </div>
     </div>
     <div class="arrow">↓</div>
@@ -227,47 +227,50 @@ const deeplinks = {
   backpack: url => `https://backpack.app/ul/browse/${encodeURIComponent(url)}?ref=${encodeURIComponent(window.location.origin)}`,
 };
 
-// ===== سعر SOL حقيقي =====
-const priceEl = document.getElementById('price');
-const receiveEl = document.getElementById('receiveAmount');
-const payEl = document.getElementById('payAmount');
-let solPrice = 58.9;
+// ===== التوكنات الحقيقية =====
+const SOL_MINT = 'So11111111111111111111111111111111111111112';
+let TOKENS = [
+  { symbol:'SOL',  name:'Solana',   address:SOL_MINT, decimals:9, logo:'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png' },
+  { symbol:'USDC', name:'USD Coin', address:'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', decimals:6, logo:'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png' },
+  { symbol:'USDT', name:'Tether',   address:'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', decimals:6, logo:'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB/logo.svg' },
+  { symbol:'JUP',  name:'Jupiter',  address:'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', decimals:6, logo:'https://static.jup.ag/jup/icon.png' },
+  { symbol:'BONK', name:'Bonk',     address:'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', decimals:5, logo:'https://arweave.net/hQiPZOsRZXGXBJd_82PhVdlM_hACsT_q6wqwf5cSY7I' },
+];
 
+let payToken = TOKENS[1];   // USDC
+let recvToken = TOKENS[0];  // SOL
+
+// ===== سعر SOL حقيقي (بدون عشوائية) =====
+const priceEl = document.getElementById('price');
 async function fetchPrice() {
   try {
-    const r = await fetch('https://price.jup.ag/v6/price?ids=So11111111111111111111111111111111111111112');
+    const r = await fetch('https://price.jup.ag/v6/price?ids=' + SOL_MINT);
     const j = await r.json();
-    const p = j?.data?.So11111111111111111111111111111111111111112?.price;
-    if (p) solPrice = p;
-  } catch (e) { /* fallback */ }
+    const p = j?.data?.[SOL_MINT]?.price;
+    if (p) priceEl.textContent = '$' + Number(p).toFixed(2);
+  } catch (e) { /* keep last */ }
 }
 fetchPrice();
-setInterval(fetchPrice, 30000);
+setInterval(fetchPrice, 15000);
 
-function updateReceive() {
-  const pay = parseFloat(payEl.value.replace(/,/g, '')) || 0;
-  const out = (pay / 1e6) * (solPrice / 1000);
-  receiveEl.textContent = '~ ' + out.toFixed(4);
-}
-payEl.addEventListener('input', updateReceive);
-
-function tick() {
-  solPrice += (Math.random() - 0.5) * 0.4;
-  if (solPrice < 40) solPrice = 40;
-  if (solPrice > 90) solPrice = 90;
-  priceEl.textContent = '$' + solPrice.toFixed(2);
-  updateReceive();
-}
-setInterval(tick, 1500);
-tick();
-
-// ===== sparkline =====
+// ===== sparkline حقيقي من CoinGecko =====
 const spark = document.getElementById('spark');
 const sctx = spark.getContext('2d');
-let sparkData = Array.from({length: 40}, () => 50 + Math.random() * 30);
+let sparkData = [];
+async function loadSpark() {
+  try {
+    const r = await fetch('https://api.coingecko.com/api/v3/coins/solana/market_chart?vs_currency=usd&days=1');
+    const j = await r.json();
+    const prices = j.prices.map(p => p[1]);
+    const min = Math.min(...prices), max = Math.max(...prices);
+    sparkData = prices.map(p => ((p - min) / (max - min || 1)) * 100);
+    drawSpark();
+  } catch (e) { /* keep */ }
+}
 function drawSpark() {
   spark.width = spark.clientWidth; spark.height = 48;
   sctx.clearRect(0, 0, spark.width, spark.height);
+  if (!sparkData.length) return;
   sctx.beginPath();
   sparkData.forEach((v, i) => {
     const x = (i / (sparkData.length - 1)) * spark.width;
@@ -276,8 +279,36 @@ function drawSpark() {
   });
   sctx.strokeStyle = '#14f195'; sctx.lineWidth = 2; sctx.stroke();
 }
-setInterval(() => { sparkData.shift(); sparkData.push(50 + Math.random() * 30); drawSpark(); }, 2000);
-drawSpark();
+loadSpark();
+setInterval(loadSpark, 60000);
+window.addEventListener('resize', drawSpark);
+
+// ===== اقتباس حقيقي من Jupiter Quote API =====
+const receiveEl = document.getElementById('receiveAmount');
+const payEl = document.getElementById('payAmount');
+let quoteTimer = null;
+
+async function fetchQuote() {
+  const raw = parseFloat(payEl.value.replace(/,/g, '')) || 0;
+  if (!raw) { receiveEl.textContent = '~ 0.00'; return; }
+  const amount = Math.floor(raw * 10 ** payToken.decimals);
+  if (amount <= 0) return;
+  try {
+    const url = `https://quote-api.jup.ag/v6/quote?inputMint=${payToken.address}&outputMint=${recvToken.address}&amount=${amount}&slippageBps=50`;
+    const r = await fetch(url);
+    const q = await r.json();
+    if (q && q.outAmount) {
+      const out = Number(q.outAmount) / 10 ** recvToken.decimals;
+      receiveEl.textContent = '~ ' + out.toFixed(4);
+    }
+  } catch (e) { /* keep */ }
+}
+
+function scheduleQuote() {
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(fetchQuote, 400);
+}
+payEl.addEventListener('input', scheduleQuote);
 
 // ===== عناوين حقيقية + تحقق =====
 let realAddrs = [];
@@ -372,16 +403,7 @@ for (let i = 0; i < 5; i++) addTx();
 setInterval(addTx, 2500);
 setInterval(updateTimes, 30000);
 
-// ===== اختيار التوكن (حقيقي من Jupiter) =====
-let TOKENS = [
-  { symbol: 'SOL',  name: 'Solana',    color: '#14f195', letter: 'S' },
-  { symbol: 'USDC', name: 'USD Coin',  color: '#2775ca', letter: 'U' },
-  { symbol: 'USDT', name: 'Tether',    color: '#26a17b', letter: 'T' },
-  { symbol: 'XYZ',  name: 'XYZ Token', color: '#9945ff', letter: 'X' },
-  { symbol: 'JUP',  name: 'Jupiter',   color: '#14f195', letter: 'J' },
-  { symbol: 'BONK', name: 'Bonk',      color: '#ff9a3c', letter: 'B' },
-];
-
+// ===== اختيار التوكن =====
 const tokenModal = document.getElementById('tokenModal');
 const tokenListEl = document.getElementById('tokenList');
 const payTokenBtn = document.getElementById('payToken');
@@ -391,7 +413,7 @@ let activeTokenBtn = null;
 function tokenIcon(t) {
   return t.logo
     ? `<img class="tlogo" src="${t.logo}" alt="" onerror="this.style.display='none'">`
-    : `<span class="dot" style="background:${t.color || '#1a1f2b'}">${t.letter || t.symbol[0]}</span>`;
+    : `<span class="dot">${t.symbol[0]}</span>`;
 }
 
 function renderTokens() {
@@ -401,10 +423,11 @@ function renderTokens() {
     b.className = 'token-opt';
     b.innerHTML = `${tokenIcon(t)} ${t.symbol}<span class="tname">${t.name}</span>`;
     b.onclick = () => {
-      if (activeTokenBtn) {
-        activeTokenBtn.innerHTML = `${tokenIcon(t)} ${t.symbol}`;
-      }
+      if (activeTokenBtn === payTokenBtn) payToken = t;
+      else if (activeTokenBtn === recvTokenBtn) recvToken = t;
+      if (activeTokenBtn) activeTokenBtn.innerHTML = `${tokenIcon(t)} ${t.symbol}`;
       tokenModal.classList.remove('show');
+      fetchQuote();
     };
     tokenListEl.appendChild(b);
   });
@@ -416,10 +439,9 @@ async function loadRealTokens() {
     const r = await fetch('https://tokens.jup.ag/tokens?tags=verified');
     const list = await r.json();
     if (Array.isArray(list) && list.length) {
-      TOKENS = list.slice(0, 25).map(t => ({
-        symbol: t.symbol,
-        name: t.name,
-        logo: t.logoURI,
+      TOKENS = list.slice(0, 30).map(t => ({
+        symbol: t.symbol, name: t.name, address: t.address,
+        decimals: t.decimals, logo: t.logoURI,
       }));
       renderTokens();
     }
@@ -536,6 +558,9 @@ swapBtn.onclick = async () => {
     swapBtn.disabled = false;
   }
 };
+
+// تهيئة أول اقتباس
+fetchQuote();
 </script>
 </body>
 </html>
