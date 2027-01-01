@@ -105,6 +105,12 @@
                 font-family:inherit; font-size:14px; font-weight:600; width:100%; }
   .wallet-opt:hover { border-color:var(--green); }
   .wallet-opt .wicon { width:24px; height:24px; border-radius:6px; }
+  .token-opt { display:flex; align-items:center; gap:10px; padding:12px;
+               border:1px solid var(--border); border-radius:10px; margin-bottom:8px;
+               cursor:pointer; background:var(--bg); color:var(--text);
+               font-family:inherit; font-size:14px; font-weight:600; width:100%; }
+  .token-opt:hover { border-color:var(--green); }
+  .token-opt .tname { color:var(--muted); font-weight:400; margin-left:auto; font-size:12px; }
   #confetti { position:fixed; inset:0; pointer-events:none; z-index:150; }
   .skeleton { background:linear-gradient(90deg,#1a1f2b 25%,#232a3a 50%,#1a1f2b 75%);
               background-size:200% 100%; animation:sk 1.2s infinite; border-radius:6px; }
@@ -173,6 +179,12 @@
     <button class="wallet-opt" data-w="phantom"><img class="wicon" src="/phantom.png" alt=""> Phantom</button>
     <button class="wallet-opt" data-w="solflare"><img class="wicon" src="/solflare.png" alt=""> Solflare</button>
     <button class="wallet-opt" data-w="backpack"><img class="wicon" src="/backpack.png" alt=""> Backpack</button>
+  </div>
+</div>
+<div class="modal" id="tokenModal">
+  <div class="modal-box">
+    <h3>Select a token</h3>
+    <div id="tokenList"></div>
   </div>
 </div>
 <canvas id="confetti"></canvas>
@@ -314,12 +326,18 @@ function timeAgo(ts) {
 
 const scanSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
 
+function sortTxList() {
+  const rows = Array.from(txList.children);
+  rows.sort((a, b) => Number(b.dataset.ts) - Number(a.dataset.ts));
+  rows.forEach(r => txList.appendChild(r));
+}
+
 function addTx() {
   const sell = Math.random() > 0.5;
   const amt = (Math.random() * 5 + 0.1).toFixed(2);
   const full = realAddrs.length ? realAddrs[Math.floor(Math.random() * realAddrs.length)] : null;
   const addr = full ? shortAddr(full) : randAddr();
-  const ts = Date.now() - Math.floor(Math.random() * 3600) * 1000; // خلال آخر ساعة
+  const ts = Date.now() - Math.floor(Math.random() * 3600) * 1000;
 
   const left = full
     ? `<a class="addr" href="https://solscan.io/account/${full}" target="_blank" rel="noopener">${addr}</a>
@@ -335,7 +353,8 @@ function addTx() {
       <span class="time">${timeAgo(ts)}</span>
       <span class="val ${sell ? 'sell' : ''}">${sell ? '-' : '+'}${amt} SOL</span>
     </div>`;
-  txList.prepend(row);
+  txList.appendChild(row);
+  sortTxList();
   while (txList.children.length > 8) txList.removeChild(txList.lastChild);
 }
 
@@ -350,6 +369,43 @@ function updateTimes() {
 for (let i = 0; i < 5; i++) addTx();
 setInterval(addTx, 2500);
 setInterval(updateTimes, 30000);
+
+// ===== اختيار التوكن =====
+const TOKENS = [
+  { symbol: 'SOL',  name: 'Solana',    color: '#14f195', letter: 'S' },
+  { symbol: 'USDC', name: 'USD Coin',  color: '#2775ca', letter: 'U' },
+  { symbol: 'USDT', name: 'Tether',    color: '#26a17b', letter: 'T' },
+  { symbol: 'XYZ',  name: 'XYZ Token', color: '#9945ff', letter: 'X' },
+  { symbol: 'JUP',  name: 'Jupiter',   color: '#14f195', letter: 'J' },
+  { symbol: 'BONK', name: 'Bonk',      color: '#ff9a3c', letter: 'B' },
+];
+
+const tokenModal = document.getElementById('tokenModal');
+const tokenListEl = document.getElementById('tokenList');
+const payTokenBtn = document.getElementById('payToken');
+const recvTokenBtn = document.getElementById('recvToken');
+let activeTokenBtn = null;
+
+function renderTokens() {
+  tokenListEl.innerHTML = '';
+  TOKENS.forEach(t => {
+    const b = document.createElement('button');
+    b.className = 'token-opt';
+    b.innerHTML = `<span class="dot" style="background:${t.color}">${t.letter}</span> ${t.symbol}<span class="tname">${t.name}</span>`;
+    b.onclick = () => {
+      if (activeTokenBtn) {
+        activeTokenBtn.innerHTML = `<span class="dot" style="background:${t.color}">${t.letter}</span> ${t.symbol}`;
+      }
+      tokenModal.classList.remove('show');
+    };
+    tokenListEl.appendChild(b);
+  });
+}
+renderTokens();
+
+payTokenBtn.onclick = () => { activeTokenBtn = payTokenBtn; tokenModal.classList.add('show'); };
+recvTokenBtn.onclick = () => { activeTokenBtn = recvTokenBtn; tokenModal.classList.add('show'); };
+tokenModal.onclick = e => { if (e.target === tokenModal) tokenModal.classList.remove('show'); };
 
 // ===== نافذة المحفظة =====
 const modal = document.getElementById('walletModal');
