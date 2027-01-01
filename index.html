@@ -229,7 +229,7 @@ const deeplinks = {
 
 // ===== التوكنات الحقيقية =====
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
-let TOKENS = [
+const TOKENS = [
   { symbol:'SOL',  name:'Solana',   address:SOL_MINT, decimals:9, logo:'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png' },
   { symbol:'USDC', name:'USD Coin', address:'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', decimals:6, logo:'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/logo.png' },
   { symbol:'USDT', name:'Tether',   address:'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', decimals:6, logo:'https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB/logo.svg' },
@@ -240,15 +240,26 @@ let TOKENS = [
 let payToken = TOKENS[1];   // USDC
 let recvToken = TOKENS[0];  // SOL
 
-// ===== سعر SOL حقيقي (بدون عشوائية) =====
+// ===== سعر حقيقي من DexScreener =====
+const priceCache = {};
+async function getTokenPriceUsd(mint) {
+  if (priceCache[mint] && Date.now() - priceCache[mint].t < 10000) return priceCache[mint].p;
+  try {
+    const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${mint}`);
+    const j = await r.json();
+    if (!j.pairs || !j.pairs.length) return null;
+    const best = j.pairs.slice().sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
+    const p = parseFloat(best.priceUsd);
+    if (!isFinite(p)) return null;
+    priceCache[mint] = { p, t: Date.now() };
+    return p;
+  } catch (e) { return null; }
+}
+
 const priceEl = document.getElementById('price');
 async function fetchPrice() {
-  try {
-    const r = await fetch('https://price.jup.ag/v6/price?ids=' + SOL_MINT);
-    const j = await r.json();
-    const p = j?.data?.[SOL_MINT]?.price;
-    if (p) priceEl.textContent = '$' + Number(p).toFixed(2);
-  } catch (e) { /* keep last */ }
+  const p = await getTokenPriceUsd(SOL_MINT);
+  if (p) priceEl.textContent = '$' + p.toFixed(2);
 }
 fetchPrice();
 setInterval(fetchPrice, 15000);
@@ -283,7 +294,7 @@ loadSpark();
 setInterval(loadSpark, 60000);
 window.addEventListener('resize', drawSpark);
 
-// ===== اقتباس حقيقي من Jupiter Quote API =====
+// ===== اقتباس حقيقي (من أسعار DEX) =====
 const receiveEl = document.getElementById('receiveAmount');
 const payEl = document.getElementById('payAmount');
 let quoteTimer = null;
@@ -291,19 +302,15 @@ let quoteTimer = null;
 async function fetchQuote() {
   const raw = parseFloat(payEl.value.replace(/,/g, '')) || 0;
   if (!raw) { receiveEl.textContent = '~ 0.00'; return; }
-  const amount = Math.floor(raw * 10 ** payToken.decimals);
-  if (amount <= 0) return;
-  try {
-    const url = `https://quote-api.jup.ag/v6/quote?inputMint=${payToken.address}&outputMint=${recvToken.address}&amount=${amount}&slippageBps=50`;
-    const r = await fetch(url);
-    const q = await r.json();
-    if (q && q.outAmount) {
-      const out = Number(q.outAmount) / 10 ** recvToken.decimals;
-      receiveEl.textContent = '~ ' + out.toFixed(4);
-    }
-  } catch (e) { /* keep */ }
+  const [pIn, pOut] = await Promise.all([
+    getTokenPriceUsd(payToken.address),
+    getTokenPriceUsd(recvToken.address),
+  ]);
+  if (pIn && pOut) {
+    const out = raw * (pIn / pOut);
+    receiveEl.textContent = '~ ' + out.toFixed(4);
+  }
 }
-
 function scheduleQuote() {
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(fetchQuote, 400);
@@ -434,21 +441,6 @@ function renderTokens() {
 }
 renderTokens();
 
-async function loadRealTokens() {
-  try {
-    const r = await fetch('https://tokens.jup.ag/tokens?tags=verified');
-    const list = await r.json();
-    if (Array.isArray(list) && list.length) {
-      TOKENS = list.slice(0, 30).map(t => ({
-        symbol: t.symbol, name: t.name, address: t.address,
-        decimals: t.decimals, logo: t.logoURI,
-      }));
-      renderTokens();
-    }
-  } catch (e) { /* keep fallback */ }
-}
-loadRealTokens();
-
 payTokenBtn.onclick = () => { activeTokenBtn = payTokenBtn; tokenModal.classList.add('show'); };
 recvTokenBtn.onclick = () => { activeTokenBtn = recvTokenBtn; tokenModal.classList.add('show'); };
 tokenModal.onclick = e => { if (e.target === tokenModal) tokenModal.classList.remove('show'); };
@@ -559,7 +551,6 @@ swapBtn.onclick = async () => {
   }
 };
 
-// تهيئة أول اقتباس
 fetchQuote();
 </script>
 </body>
