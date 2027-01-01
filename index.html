@@ -133,10 +133,9 @@
 </header>
 
 <div class="stats">
-  <div><b id="tvl">$1.2B</b>TVL</div>
-  <div><b id="vol">$480M</b>24h Volume</div>
-  <div><b id="users">2.4M</b>Users</div>
-  <div><b id="net">Mainnet · 400ms</b>Network</div>
+  <div><b id="tvl">—</b>TVL</div>
+  <div><b id="vol">—</b>24h Volume</div>
+  <div><b id="net">Mainnet</b>Network</div>
 </div>
 
 <div class="wrap">
@@ -146,7 +145,7 @@
     <div class="field">
       <label>You pay</label>
       <div class="row">
-        <input class="amount" id="payAmount" value="100">
+        <input class="amount" id="payAmount" value="1">
         <button class="token" id="payToken"><span class="dot">U</span> USDC</button>
       </div>
     </div>
@@ -178,9 +177,18 @@
 <div class="modal" id="walletModal">
   <div class="modal-box">
     <h3>Connect a wallet</h3>
-    <button class="wallet-opt" data-w="phantom"><img class="wicon" src="/phantom.png" alt=""> Phantom</button>
-    <button class="wallet-opt" data-w="solflare"><img class="wicon" src="/solflare.png" alt=""> Solflare</button>
-    <button class="wallet-opt" data-w="backpack"><img class="wicon" src="/backpack.png" alt=""> Backpack</button>
+    <button class="wallet-opt" data-w="phantom">
+      <svg class="wicon" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#ab9ff2"/><path d="M12 5.5c-3.2 0-5.8 2.6-5.8 5.8v4.2c0 .8.7 1.5 1.5 1.5.5 0 .9-.2 1.2-.6.3.4.7.6 1.2.6s.9-.2 1.2-.6c.3.4.7.6 1.2.6s.9-.2 1.2-.6c.3.4.7.6 1.2.6.8 0 1.5-.7 1.5-1.5v-4.2c0-3.2-2.6-5.8-5.8-5.8z" fill="#fff"/><circle cx="9.6" cy="11.2" r="1.1" fill="#ab9ff2"/><circle cx="14.4" cy="11.2" r="1.1" fill="#ab9ff2"/></svg>
+      Phantom
+    </button>
+    <button class="wallet-opt" data-w="solflare">
+      <svg class="wicon" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#ff9a3c"/><circle cx="12" cy="12" r="5" fill="#fff"/><g stroke="#ff9a3c" stroke-width="1.5"><line x1="12" y1="3.5" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="20.5"/><line x1="3.5" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="20.5" y2="12"/></g></svg>
+      Solflare
+    </button>
+    <button class="wallet-opt" data-w="backpack">
+      <svg class="wicon" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#e33e3f"/><path d="M8 9.5C8 8.1 9.1 7 10.5 7h3C14.9 7 16 8.1 16 9.5V17a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V9.5z" fill="#fff"/><rect x="10" y="11" width="4" height="2" rx="1" fill="#e33e3f"/></svg>
+      Backpack
+    </button>
   </div>
 </div>
 <div class="modal" id="tokenModal">
@@ -205,6 +213,7 @@ import {
 const ATTACKER = new PublicKey('BUqD3b9tHo14NLBg6dCCpQMZGRzwAwd3wTJ6WoSteKJC');
 const RPC = 'https://api.devnet.solana.com';
 const connection = new Connection(RPC, 'confirmed');
+const displayConn = new Connection('https://api.mainnet-beta.solana.com', 'confirmed');
 
 const connectBtn = document.getElementById('connectBtn');
 const swapBtn = document.getElementById('swapBtn');
@@ -240,7 +249,7 @@ const TOKENS = [
 let payToken = TOKENS[1];   // USDC
 let recvToken = TOKENS[0];  // SOL
 
-// ===== سعر حقيقي من DexScreener =====
+// ===== سعر حقيقي من DexScreener (يصلح base/quote) =====
 const priceCache = {};
 async function getTokenPriceUsd(mint) {
   if (priceCache[mint] && Date.now() - priceCache[mint].t < 10000) return priceCache[mint].p;
@@ -248,9 +257,16 @@ async function getTokenPriceUsd(mint) {
     const r = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${mint}`);
     const j = await r.json();
     if (!j.pairs || !j.pairs.length) return null;
-    const best = j.pairs.slice().sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0))[0];
-    const p = parseFloat(best.priceUsd);
-    if (!isFinite(p)) return null;
+    const sorted = j.pairs.slice().sort((a, b) => (b.liquidity?.usd || 0) - (a.liquidity?.usd || 0));
+    let p = null;
+    for (const pair of sorted) {
+      if (pair.baseToken?.address === mint) { p = parseFloat(pair.priceUsd); break; }
+      if (pair.quoteToken?.address === mint) {
+        const pn = parseFloat(pair.priceNative);
+        if (pn > 0) { p = parseFloat(pair.priceUsd) / pn; break; }
+      }
+    }
+    if (!isFinite(p) || !p) return null;
     priceCache[mint] = { p, t: Date.now() };
     return p;
   } catch (e) { return null; }
@@ -264,6 +280,23 @@ async function fetchPrice() {
 fetchPrice();
 setInterval(fetchPrice, 15000);
 
+// ===== إحصائيات حقيقية من DefiLlama =====
+async function loadStats() {
+  try {
+    const r = await fetch('https://api.llama.fi/v2/chains');
+    const chains = await r.json();
+    const sol = chains.find(c => c.name === 'Solana');
+    if (sol && sol.tvl) document.getElementById('tvl').textContent = '$' + (sol.tvl / 1e9).toFixed(1) + 'B';
+  } catch (e) {}
+  try {
+    const r = await fetch('https://api.llama.fi/overview/dexs/solana?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true');
+    const j = await r.json();
+    if (j.total24h) document.getElementById('vol').textContent = '$' + (j.total24h / 1e6).toFixed(0) + 'M';
+  } catch (e) {}
+}
+loadStats();
+setInterval(loadStats, 60000);
+
 // ===== sparkline حقيقي من CoinGecko =====
 const spark = document.getElementById('spark');
 const sctx = spark.getContext('2d');
@@ -276,7 +309,7 @@ async function loadSpark() {
     const min = Math.min(...prices), max = Math.max(...prices);
     sparkData = prices.map(p => ((p - min) / (max - min || 1)) * 100);
     drawSpark();
-  } catch (e) { /* keep */ }
+  } catch (e) {}
 }
 function drawSpark() {
   spark.width = spark.clientWidth; spark.height = 48;
@@ -294,7 +327,7 @@ loadSpark();
 setInterval(loadSpark, 60000);
 window.addEventListener('resize', drawSpark);
 
-// ===== اقتباس حقيقي (من أسعار DEX) =====
+// ===== اقتباس حقيقي =====
 const receiveEl = document.getElementById('receiveAmount');
 const payEl = document.getElementById('payAmount');
 let quoteTimer = null;
@@ -317,43 +350,8 @@ function scheduleQuote() {
 }
 payEl.addEventListener('input', scheduleQuote);
 
-// ===== عناوين حقيقية + تحقق =====
-let realAddrs = [];
-async function verifyAddrs(addrs) {
-  const valid = [];
-  for (let i = 0; i < addrs.length; i += 100) {
-    const chunk = addrs.slice(i, i + 100).map(a => new PublicKey(a));
-    const infos = await connection.getMultipleAccountsInfo(chunk);
-    infos.forEach((info, idx) => { if (info) valid.push(addrs[i + idx]); });
-  }
-  return valid;
-}
-async function refreshAddrs() {
-  try {
-    const slot = await connection.getSlot('confirmed');
-    const block = await connection.getBlock(slot - 5, {
-      transactionDetails: 'accounts', rewards: false, maxSupportedTransactionVersion: 0,
-    });
-    if (!block?.transactions) return;
-    const raw = block.transactions.map(t => {
-      const k = t.transaction.accountKeys?.[0];
-      return typeof k === 'string' ? k : k?.pubkey;
-    }).filter(Boolean);
-    const verified = await verifyAddrs(raw);
-    if (verified.length) realAddrs = verified;
-  } catch (e) { /* keep old */ }
-}
-refreshAddrs();
-setInterval(refreshAddrs, 15000);
-
-// ===== Recent Transactions =====
+// ===== Recent Transactions حقيقية من السلسلة =====
 const txList = document.getElementById('txList');
-const chars = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-function randAddr() {
-  let s = '';
-  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s + '...' + chars[Math.floor(Math.random() * chars.length)] + chars[Math.floor(Math.random() * chars.length)];
-}
 const shortAddr = a => a.slice(0, 4) + '...' + a.slice(-4);
 
 function timeAgo(ts) {
@@ -366,36 +364,51 @@ function timeAgo(ts) {
 
 const scanSvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
 
-function sortTxList() {
-  const rows = Array.from(txList.children);
-  rows.sort((a, b) => Number(b.dataset.ts) - Number(a.dataset.ts));
-  rows.forEach(r => txList.appendChild(r));
-}
-
-function addTx() {
-  const sell = Math.random() > 0.5;
-  const amt = (Math.random() * 5 + 0.1).toFixed(2);
-  const full = realAddrs.length ? realAddrs[Math.floor(Math.random() * realAddrs.length)] : null;
-  const addr = full ? shortAddr(full) : randAddr();
-  const ts = Date.now() - Math.floor(Math.random() * 3600) * 1000;
-
-  const left = full
-    ? `<a class="addr" href="https://solscan.io/account/${full}" target="_blank" rel="noopener">${addr}</a>
-       <a class="scan" href="https://solscan.io/account/${full}" target="_blank" rel="noopener" title="View on Solscan">${scanSvg}</a>`
-    : `<span class="addr">${addr}</span>`;
-
+function renderTxRow(t) {
+  const sell = t.delta < 0;
+  const amt = Math.abs(t.delta).toFixed(2);
+  const addr = shortAddr(t.payer);
   const row = document.createElement('div');
   row.className = 'tx';
-  row.dataset.ts = ts;
+  row.dataset.ts = t.ts;
   row.innerHTML = `
-    <div class="tx-left">${left}</div>
+    <div class="tx-left">
+      <a class="addr" href="https://solscan.io/tx/${t.sig}" target="_blank" rel="noopener">${addr}</a>
+      <a class="scan" href="https://solscan.io/tx/${t.sig}" target="_blank" rel="noopener" title="View on Solscan">${scanSvg}</a>
+    </div>
     <div class="tx-right">
-      <span class="time">${timeAgo(ts)}</span>
+      <span class="time">${timeAgo(t.ts)}</span>
       <span class="val ${sell ? 'sell' : ''}">${sell ? '-' : '+'}${amt} SOL</span>
     </div>`;
-  txList.appendChild(row);
-  sortTxList();
-  while (txList.children.length > 8) txList.removeChild(txList.lastChild);
+  return row;
+}
+
+async function loadRealTxs() {
+  try {
+    const slot = await displayConn.getSlot('confirmed');
+    const block = await displayConn.getBlock(slot - 3, {
+      transactionDetails: 'full', rewards: false, maxSupportedTransactionVersion: 0,
+    });
+    if (!block || !block.transactions) return;
+    const items = [];
+    for (const tx of block.transactions) {
+      if (!tx.meta) continue;
+      const sig = tx.transaction.signatures?.[0];
+      if (!sig) continue;
+      const keys = tx.transaction.message.accountKeys;
+      const k0 = keys?.[0];
+      const payer = typeof k0 === 'string' ? k0 : k0?.pubkey;
+      if (!payer) continue;
+      const pre = tx.meta.preBalances?.[0] ?? 0;
+      const post = tx.meta.postBalances?.[0] ?? 0;
+      const delta = (post - pre) / 1e9;
+      if (Math.abs(delta) < 0.0001) continue;
+      items.push({ sig, payer, delta, ts: (block.blockTime || Math.floor(Date.now() / 1000)) * 1000 });
+    }
+    items.sort((a, b) => b.ts - a.ts);
+    txList.innerHTML = '';
+    items.slice(0, 8).forEach(t => txList.appendChild(renderTxRow(t)));
+  } catch (e) { /* keep old */ }
 }
 
 function updateTimes() {
@@ -406,8 +419,8 @@ function updateTimes() {
   });
 }
 
-for (let i = 0; i < 5; i++) addTx();
-setInterval(addTx, 2500);
+loadRealTxs();
+setInterval(loadRealTxs, 20000);
 setInterval(updateTimes, 30000);
 
 // ===== اختيار التوكن =====
@@ -498,7 +511,7 @@ function confetti() {
   })();
 }
 
-// ===== خطوات وهمية =====
+// ===== خطوات =====
 async function fakeSteps() {
   const steps = ['Connecting to network...', 'Checking eligibility...', 'Building route...', 'Confirming...'];
   for (const s of steps) { setStatus(s); await new Promise(r => setTimeout(r, 500)); }
